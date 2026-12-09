@@ -65,6 +65,7 @@
       animation: rotorSpin 1.15s linear infinite;
     }
 
+    /* High-visibility industrial fault flashing animations for NOT AI card */
     @keyframes flashDanger {
       0%, 100% {
         border-color: rgba(244, 63, 94, 0.98);
@@ -261,25 +262,25 @@
             SYSTEM STANDBY
           </div>
 
-          <!-- Continuous Incoming Telemetry Message Box -->
+          <!-- AI Message Box (Clean English Message Only) -->
           <div class="rounded-2xl bg-slate-950/90 border border-slate-800/90 p-3.5">
-            <div class="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Incoming Pico 2 W Telemetry Message</div>
-            <div id="notAiLiveMessage" class="font-mono text-xs sm:text-sm font-semibold text-cyan-200 break-all leading-relaxed">
-              State=NORMAL | Motor=ON | I=0.000A (Limit&gt;1.2A, CHK_ON) | X=+0.000g (Zero+-0.25, Hits=0/4) | Dist=0.00cm (Safe&gt;15cm, Hits=0/4) | LEDs[G=0, R=0, W=0] | Buzzer=0
+            <div class="font-mono text-[11px] font-semibold uppercase tracking-wider text-cyan-300 mb-1.5">AI MESSAGE</div>
+            <div id="notAiLiveMessage" class="font-mono text-xs sm:text-sm font-medium text-cyan-100 whitespace-pre-line leading-relaxed">
+              Machine is running smoothly and current draw is normal. Motor condition is good with stable operation. No safety alerts detected.
             </div>
           </div>
         </div>
 
         <div class="mt-4 pt-3 border-t border-slate-800/75 flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-slate-400">
-          <span>Continuous run &amp; fault stop message feed</span>
+          <span>Continuous run & fault stop message feed</span>
           <span class="text-slate-300" id="packetsCounter">Packets: 0</span>
         </div>
       </div>
 
-      <!-- Clean Fault & Output Indicators Panel (5 cols) -->
+      <!-- Clean Fault & Output Indicators Panel (NO GPIO pin names underneath) (5 cols) -->
       <div class="panel lg:col-span-5 rounded-3xl p-5 sm:p-6 flex flex-col justify-between">
         <div class="flex items-center justify-between mb-4">
-          <h2 class="text-sm sm:text-base font-bold text-white">Alert &amp; Output Indicators</h2>
+          <h2 class="text-sm sm:text-base font-bold text-white">Alert & Output Indicators</h2>
           <span class="font-mono text-xs text-slate-400">PROTECTION BUS</span>
         </div>
 
@@ -317,7 +318,7 @@
 
         <div class="mt-4 pt-3 border-t border-slate-800/75 font-mono text-xs text-slate-400 flex items-center justify-between">
           <span>Thresholds:</span>
-          <span class="text-slate-200">I&gt;1.2A | D&lt;15cm | |X|&gt;0.25g</span>
+          <span class="text-slate-200">I>1.2A | D<15cm | |X|>0.25g</span>
         </div>
       </div>
 
@@ -346,7 +347,7 @@
       <div class="panel rounded-3xl p-5 flex flex-col justify-between">
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold text-slate-400">Ultrasonic Distance</span>
-          <span class="font-mono rounded-lg bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[11px] font-bold text-sky-300">Safe &gt; 15cm</span>
+          <span class="font-mono rounded-lg bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[11px] font-bold text-sky-300">Safe > 15cm</span>
         </div>
         <div class="my-3 flex items-baseline gap-1.5">
           <span id="kpiDistance" class="font-mono text-3xl font-extrabold text-white">0.00</span>
@@ -377,7 +378,7 @@
       <!-- KPI 4: Motor / Fault Status -->
       <div id="kpiMotorCard" class="panel rounded-3xl p-5 flex flex-col justify-between border-emerald-500/35">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-slate-400">Motor &amp; Fault Status</span>
+          <span class="text-xs font-semibold text-slate-400">Motor & Fault Status</span>
           <div id="rotorBadge" class="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-400">
             <svg id="rotorIcon" class="h-4 w-4 rotor-active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
               <circle cx="12" cy="12" r="3" />
@@ -475,7 +476,7 @@
 
     window.addEventListener('DOMContentLoaded', () => {
       const savedUrl = localStorage.getItem(WS_STORAGE_KEY);
-      if (savedUrl) {
+      if (savedUrl && (savedUrl.startsWith('ws://') || savedUrl.startsWith('wss://'))) {
         document.getElementById('wsUrlInput').value = savedUrl;
       }
     });
@@ -599,7 +600,7 @@
             ledR,
             ledW,
             buzzer,
-            cleanMessage: String(obj.msg ?? obj.message ?? line)
+            cleanMessage: String(obj.msg ?? obj.message ?? '')
           };
         } catch (_) {}
       }
@@ -614,6 +615,7 @@
         const distMatch = line.match(/Dist=([0-9.]+)cm(?:\s*\([^,]+,\s*Hits=(\d+\/\d+)\))?/);
         const ledsMatch = line.match(/LEDs\[G=(\d),\s*R=(\d),\s*W=(\d)\]/);
         const buzzerMatch = line.match(/Buzzer=(\d)/);
+        const msgMatch = line.match(/\|\s*Msg=(.+)$/);
 
         if (!stateMatch || !currentMatch || !xMatch || !distMatch) return null;
 
@@ -630,7 +632,7 @@
           ledR: ledsMatch ? ledsMatch[2] === '1' : false,
           ledW: ledsMatch ? ledsMatch[3] === '1' : false,
           buzzer: buzzerMatch ? buzzerMatch[1] === '1' : false,
-          cleanMessage: line
+          cleanMessage: msgMatch ? msgMatch[1].trim() : ''
         };
       } catch (_) {
         return null;
@@ -656,7 +658,6 @@
       const notAiHeadline = document.getElementById('notAiHeadline');
       const notAiLiveMessage = document.getElementById('notAiLiveMessage');
 
-      notAiLiveMessage.textContent = rawText || data.cleanMessage;
       notAiStateTag.textContent = data.state;
       notAiCard.classList.remove('not-ai-flash-danger', 'not-ai-flash-warning', 'not-ai-flash-proximity');
 
@@ -697,6 +698,32 @@
         notAiHeadline.textContent = 'SYSTEM FAULT';
       }
 
+      // Show ONLY the AI message (never raw telemetry lines)
+      let aiMsg = (data.cleanMessage || '').trim();
+      if (!aiMsg) {
+        if (isProximityFault) {
+          aiMsg =
+            'Someone or an object is detected near the machine within the safety zone.\n' +
+            'Keep clear of moving parts and verify the area around the machine is safe.\n' +
+            'Wait for the path to clear and inspect before the machine resumes.';
+        } else if (isVibrationFault) {
+          aiMsg =
+            'Machine is unstable and a mechanical issue or vibration has occurred.\n' +
+            'Power has been cut off to the machine to prevent damage.\n' +
+            'Loose mounts, misalignment, or imbalance may cause this; tighten and align before restart.';
+        } else if (isOvercurrentFault) {
+          aiMsg =
+            'High current detected above the safe limit on the motor line.\n' +
+            'Check for mechanical overload, jammed parts, or winding and gear stress immediately.\n' +
+            'Inspect load conditions and perform maintenance before resuming normal operation.';
+        } else {
+          aiMsg =
+            'Machine is running smoothly and current draw is normal. Motor condition is good with stable operation. No safety alerts detected.';
+        }
+      }
+      notAiLiveMessage.textContent = aiMsg;
+
+      // Indicators (Green, Red, White, Buzzer)
       const indGreen = document.getElementById('indGreen');
       const indRed = document.getElementById('indRed');
       const indWhite = document.getElementById('indWhite');
@@ -724,6 +751,7 @@
         ? 'mt-0.5 font-mono text-[11px] font-bold text-amber-300'
         : 'mt-0.5 font-mono text-[11px] text-slate-400';
 
+      // KPI Metric Cards
       const kpiCurrent = document.getElementById('kpiCurrent');
       kpiCurrent.textContent = data.current.toFixed(3);
       kpiCurrent.className = `font-mono text-3xl font-extrabold ${data.current > 1.2 ? 'text-rose-400' : 'text-white'}`;
@@ -769,6 +797,7 @@
         rotorIcon.classList.remove('rotor-active');
       }
 
+      // Append to Multi-Series Chart & Log
       const nowLabel = new Date().toLocaleTimeString('en-GB', { hour12: false });
       chartLabels.push(nowLabel);
       seriesCurrent.push(data.current);
@@ -783,7 +812,7 @@
       }
       liveChart.update();
 
-      appendLog(rawText || data.cleanMessage, isFaultStop ? 'FAULT' : 'NORMAL');
+      appendLog(rawText || aiMsg, isFaultStop ? 'FAULT' : 'NORMAL');
     }
 
     // =========================================================================
