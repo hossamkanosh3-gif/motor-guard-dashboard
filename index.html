@@ -1,0 +1,1004 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MOTOR GUARD TELEMETRY</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Chart.js for Live Multi-Series Telemetry -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #050811;
+      background-image:
+        radial-gradient(circle at 14% 12%, rgba(34, 211, 238, 0.08), transparent 36%),
+        radial-gradient(circle at 86% 18%, rgba(16, 185, 129, 0.08), transparent 38%),
+        linear-gradient(180deg, #050811 0%, #090f1d 100%);
+      color: #f1f5f9;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    .panel {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.72);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .panel:hover {
+      border-color: rgba(148, 163, 184, 0.28);
+    }
+
+    @keyframes rotorSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .rotor-active {
+      animation: rotorSpin 1.15s linear infinite;
+    }
+
+    /* High-visibility industrial fault flashing animations for NOT AI card */
+    @keyframes flashDanger {
+      0%, 100% {
+        border-color: rgba(244, 63, 94, 0.98);
+        background-color: rgba(127, 29, 29, 0.38);
+        box-shadow: 0 0 26px rgba(244, 63, 94, 0.42);
+      }
+      50% {
+        border-color: rgba(254, 205, 211, 0.95);
+        background-color: rgba(190, 18, 60, 0.16);
+        box-shadow: 0 0 8px rgba(244, 63, 94, 0.12);
+      }
+    }
+
+    @keyframes flashWarning {
+      0%, 100% {
+        border-color: rgba(245, 158, 11, 0.98);
+        background-color: rgba(120, 53, 15, 0.36);
+        box-shadow: 0 0 26px rgba(245, 158, 11, 0.38);
+      }
+      50% {
+        border-color: rgba(254, 243, 199, 0.95);
+        background-color: rgba(180, 83, 9, 0.16);
+        box-shadow: 0 0 8px rgba(245, 158, 11, 0.12);
+      }
+    }
+
+    @keyframes flashProximity {
+      0%, 100% {
+        border-color: rgba(56, 189, 248, 0.98);
+        background-color: rgba(12, 74, 110, 0.38);
+        box-shadow: 0 0 26px rgba(56, 189, 248, 0.38);
+      }
+      50% {
+        border-color: rgba(224, 242, 254, 0.95);
+        background-color: rgba(3, 105, 161, 0.16);
+        box-shadow: 0 0 8px rgba(56, 189, 248, 0.12);
+      }
+    }
+
+    .not-ai-flash-danger {
+      animation: flashDanger 0.55s ease-in-out infinite;
+    }
+
+    .not-ai-flash-warning {
+      animation: flashWarning 0.55s ease-in-out infinite;
+    }
+
+    .not-ai-flash-proximity {
+      animation: flashProximity 0.55s ease-in-out infinite;
+    }
+
+    @keyframes indicatorBlink {
+      0%, 100% { opacity: 1; transform: scale(1.06); }
+      50% { opacity: 0.25; transform: scale(0.95); }
+    }
+
+    .indicator-blinking {
+      animation: indicatorBlink 0.34s ease-in-out infinite;
+    }
+
+    .led-dot {
+      transition: all 0.14s ease;
+    }
+
+    .led-red-active {
+      background-color: #ef4444;
+      border-color: #fecdd3;
+      box-shadow: 0 0 16px #ef4444, 0 0 30px rgba(239, 68, 68, 0.8);
+    }
+
+    .led-green-active {
+      background-color: #10b981;
+      border-color: #a7f3d0;
+      box-shadow: 0 0 16px #10b981, 0 0 30px rgba(16, 185, 129, 0.8);
+    }
+
+    .led-white-active {
+      background-color: #ffffff;
+      border-color: #ffffff;
+      box-shadow: 0 0 18px #ffffff, 0 0 32px rgba(255, 255, 255, 0.88);
+    }
+
+    .buzzer-active {
+      background-color: #f59e0b;
+      border-color: #fde68a;
+      box-shadow: 0 0 16px #f59e0b, 0 0 30px rgba(245, 158, 11, 0.85);
+    }
+
+    .log-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .log-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.75);
+      border-radius: 9999px;
+    }
+    .log-scroll::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.5);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+
+  <!-- Non-blocking Notice Banner -->
+  <div id="noticeBanner" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 hidden w-[92%] max-w-xl rounded-2xl border border-amber-400/45 bg-slate-900/95 px-4 py-3 text-xs sm:text-sm text-amber-200 shadow-2xl backdrop-blur-md">
+    <div class="flex items-center justify-between gap-3">
+      <span id="noticeText" class="font-medium leading-relaxed"></span>
+      <button type="button" onclick="hideNotice()" class="shrink-0 rounded-xl bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-700 transition">Dismiss</button>
+    </div>
+  </div>
+
+  <!-- Top Header & Live Connection Controls -->
+  <header class="sticky top-0 z-40 border-b border-slate-800/85 bg-slate-950/85 backdrop-blur-xl">
+    <div class="mx-auto max-w-7xl px-4 py-3.5 sm:px-6 lg:px-8">
+      <div class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+
+        <!-- Title & Connection Status Badge -->
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-500/20 to-emerald-500/20 border border-cyan-500/35 text-cyan-300">
+              <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+              </svg>
+            </div>
+            <h1 class="font-mono text-base font-extrabold tracking-wide text-white sm:text-xl">MOTOR GUARD TELEMETRY</h1>
+          </div>
+
+          <div id="statusPill" class="flex items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900 px-3.5 py-2 font-mono text-xs font-bold text-slate-300">
+            <span id="statusDot" class="h-2.5 w-2.5 rounded-full bg-slate-500"></span>
+            <span id="statusLabel">DISCONNECTED</span>
+          </div>
+        </div>
+
+        <!-- Connection Buttons: CONNECT BLE & CONNECT USB (with disconnect toggle) -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button id="btnBle" type="button" onclick="toggleBle()" class="flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 px-4 py-2.5 font-mono text-xs font-bold text-white shadow-lg shadow-cyan-950/50 hover:from-cyan-500 hover:to-blue-500 active:scale-[0.98] transition">
+            <span>BLE</span>
+            <span id="btnBleText">CONNECT BLE</span>
+          </button>
+
+          <button id="btnSerial" type="button" onclick="toggleSerial()" class="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/45 px-4 py-2.5 font-mono text-xs font-bold text-emerald-300 hover:bg-emerald-900/55 active:scale-[0.98] transition">
+            <span>USB</span>
+            <span id="btnSerialText">CONNECT USB</span>
+          </button>
+        </div>
+
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+
+    <!-- Live "NOT AI" Telemetry Message Banner + Clean Fault Indicators -->
+    <section class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+
+      <!-- NOT AI Live Telemetry Message Card (7 cols) -->
+      <div id="notAiCard" class="panel lg:col-span-7 rounded-3xl p-5 sm:p-6 flex flex-col justify-between border-slate-700/80 bg-slate-900/75">
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2.5">
+              <span class="font-mono rounded-xl bg-slate-900/95 border border-cyan-400/40 px-3 py-1 text-xs font-extrabold tracking-wider text-cyan-300">
+                NOT AI
+              </span>
+              <span id="notAiModeBadge" class="font-mono rounded-xl bg-slate-800 border border-slate-700 px-2.5 py-1 text-xs font-bold text-slate-300">
+                STANDBY MODE
+              </span>
+            </div>
+            <span id="notAiStateTag" class="font-mono text-xs font-bold text-slate-300">STANDBY</span>
+          </div>
+
+          <!-- Two-Word English Live Status Label -->
+          <div id="notAiHeadline" class="font-mono text-xl sm:text-2xl font-extrabold tracking-wide text-slate-200 mb-2.5">
+            SYSTEM STANDBY
+          </div>
+
+          <!-- Continuous Incoming Telemetry Message Box -->
+          <div class="rounded-2xl bg-slate-950/90 border border-slate-800/90 p-3.5">
+            <div class="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Incoming Pico 2 W Telemetry Message</div>
+            <div id="notAiLiveMessage" class="font-mono text-xs sm:text-sm font-semibold text-cyan-200 break-all leading-relaxed">
+              State=NORMAL | Motor=ON | I=0.000A (Limit&gt;1.2A, CHK_ON) | X=+0.000g (Zero+-0.25, Hits=0/4) | Dist=0.00cm (Safe&gt;15cm, Hits=0/4) | LEDs[G=0, R=0, W=0] | Buzzer=0
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-4 pt-3 border-t border-slate-800/75 flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-slate-400">
+          <span>Continuous run &amp; fault stop message feed</span>
+          <span class="text-slate-300" id="packetsCounter">Packets: 0</span>
+        </div>
+      </div>
+
+      <!-- Clean Fault & Output Indicators Panel (NO GPIO pin names underneath) (5 cols) -->
+      <div class="panel lg:col-span-5 rounded-3xl p-5 sm:p-6 flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-sm sm:text-base font-bold text-white">Alert &amp; Output Indicators</h2>
+          <span class="font-mono text-xs text-slate-400">PROTECTION BUS</span>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center my-auto">
+          <!-- Green Alert: Vibration / MPU X -->
+          <div class="rounded-2xl bg-slate-900/85 border border-slate-800 p-3.5 flex flex-col items-center justify-center">
+            <div id="indGreen" class="led-dot h-7 w-7 rounded-full border-2 border-slate-600 bg-slate-800"></div>
+            <span class="mt-2.5 text-xs font-bold text-emerald-300">Green Alert</span>
+            <span class="mt-0.5 text-[11px] text-slate-400">MPU X Fault</span>
+          </div>
+
+          <!-- Red Alert: Overcurrent -->
+          <div class="rounded-2xl bg-slate-900/85 border border-slate-800 p-3.5 flex flex-col items-center justify-center">
+            <div id="indRed" class="led-dot h-7 w-7 rounded-full border-2 border-slate-600 bg-slate-800"></div>
+            <span class="mt-2.5 text-xs font-bold text-rose-300">Red Alert</span>
+            <span class="mt-0.5 text-[11px] text-slate-400">Overcurrent</span>
+          </div>
+
+          <!-- White Alert: Proximity -->
+          <div class="rounded-2xl bg-slate-900/85 border border-slate-800 p-3.5 flex flex-col items-center justify-center">
+            <div id="indWhite" class="led-dot h-7 w-7 rounded-full border-2 border-slate-600 bg-slate-800"></div>
+            <span class="mt-2.5 text-xs font-bold text-slate-100">White Alert</span>
+            <span class="mt-0.5 text-[11px] text-slate-400">Proximity</span>
+          </div>
+
+          <!-- Buzzer -->
+          <div class="rounded-2xl bg-slate-900/85 border border-slate-800 p-3.5 flex flex-col items-center justify-center">
+            <div id="indBuzzer" class="led-dot flex h-7 w-7 items-center justify-center rounded-full border-2 border-slate-600 bg-slate-800 font-mono text-xs font-bold text-amber-200">
+              0
+            </div>
+            <span class="mt-2.5 text-xs font-bold text-amber-300">Buzzer</span>
+            <span id="buzzerTextLabel" class="mt-0.5 font-mono text-[11px] text-slate-400">OFF</span>
+          </div>
+        </div>
+
+        <div class="mt-4 pt-3 border-t border-slate-800/75 font-mono text-xs text-slate-400 flex items-center justify-between">
+          <span>Thresholds:</span>
+          <span class="text-slate-200">I&gt;1.2A | D&lt;15cm | |X|&gt;0.25g</span>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- 4 KPI Cards: Current, Distance, Vibration X, Motor / Fault Status -->
+    <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+
+      <!-- KPI 1: Current (A) -->
+      <div class="panel rounded-3xl p-5 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-400">Motor Current</span>
+          <span class="font-mono rounded-lg bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-[11px] font-bold text-rose-300">Limit 1.2A</span>
+        </div>
+        <div class="my-3 flex items-baseline gap-1.5">
+          <span id="kpiCurrent" class="font-mono text-3xl font-extrabold text-white">0.000</span>
+          <span class="font-mono text-sm font-bold text-slate-400">A</span>
+        </div>
+        <div class="flex items-center justify-between font-mono text-xs text-slate-400 pt-2 border-t border-slate-800/80">
+          <span>1s startup check</span>
+          <span id="kpiCurrentCheck" class="font-bold text-emerald-400">CHK_ON</span>
+        </div>
+      </div>
+
+      <!-- KPI 2: Distance (cm) -->
+      <div class="panel rounded-3xl p-5 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-400">Ultrasonic Distance</span>
+          <span class="font-mono rounded-lg bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[11px] font-bold text-sky-300">Safe &gt; 15cm</span>
+        </div>
+        <div class="my-3 flex items-baseline gap-1.5">
+          <span id="kpiDistance" class="font-mono text-3xl font-extrabold text-white">0.00</span>
+          <span class="font-mono text-sm font-bold text-slate-400">cm</span>
+        </div>
+        <div class="flex items-center justify-between font-mono text-xs text-slate-400 pt-2 border-t border-slate-800/80">
+          <span>4 consecutive hits</span>
+          <span id="kpiDistHits" class="font-bold text-sky-300">Hits: 0/4</span>
+        </div>
+      </div>
+
+      <!-- KPI 3: Vibration X (g) -->
+      <div class="panel rounded-3xl p-5 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-400">Vibration X (MPU6050)</span>
+          <span class="font-mono rounded-lg bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[11px] font-bold text-emerald-300">Tol +/-0.25g</span>
+        </div>
+        <div class="my-3 flex items-baseline gap-1.5">
+          <span id="kpiVibration" class="font-mono text-3xl font-extrabold text-white">+0.000</span>
+          <span class="font-mono text-sm font-bold text-slate-400">g</span>
+        </div>
+        <div class="flex items-center justify-between font-mono text-xs text-slate-400 pt-2 border-t border-slate-800/80">
+          <span>4 consecutive hits</span>
+          <span id="kpiMpuHits" class="font-bold text-emerald-300">Hits: 0/4</span>
+        </div>
+      </div>
+
+      <!-- KPI 4: Motor / Fault Status -->
+      <div id="kpiMotorCard" class="panel rounded-3xl p-5 flex flex-col justify-between border-emerald-500/35">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-400">Motor &amp; Fault Status</span>
+          <div id="rotorBadge" class="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-400">
+            <svg id="rotorIcon" class="h-4 w-4 rotor-active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" />
+            </svg>
+          </div>
+        </div>
+        <div class="my-3">
+          <span id="kpiMotorState" class="font-mono text-2xl sm:text-3xl font-extrabold text-emerald-400">ON</span>
+        </div>
+        <div class="flex items-center justify-between font-mono text-xs text-slate-400 pt-2 border-t border-slate-800/80">
+          <span>State code:</span>
+          <span id="kpiSystemState" class="font-bold text-emerald-300">NORMAL</span>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- Real-Time Multi-Series Line Chart & Telemetry Stream Log -->
+    <section class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+
+      <!-- Real-Time Multi-Series Line Chart (7 cols) -->
+      <div class="panel lg:col-span-7 rounded-3xl p-5 sm:p-6 flex flex-col justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-white">Live Multi-Series Telemetry Chart</h2>
+            <p class="font-mono text-[11px] text-slate-400">Current (A), |X| Vibration (g), Distance (cm)</p>
+          </div>
+          <span class="font-mono rounded-xl bg-slate-900 border border-slate-800 px-3 py-1 text-[11px] text-slate-300">Last 50 Samples</span>
+        </div>
+        <div class="relative h-64 w-full">
+          <canvas id="liveTelemetryChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Telemetry Stream Log with Filter & Clear Controls (5 cols) -->
+      <div class="panel lg:col-span-5 rounded-3xl p-5 sm:p-6 flex flex-col justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-base font-bold text-white">Telemetry Stream Log</h2>
+            <p class="font-mono text-[11px] text-slate-400">BLE UART + Web Serial Stream</p>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <select id="logFilterSelect" onchange="renderFilteredLog()" aria-label="Filter telemetry log" class="font-mono rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-200 focus:border-cyan-400 focus:outline-none">
+              <option value="ALL">ALL</option>
+              <option value="FAULTS">FAULTS ONLY</option>
+              <option value="NORMAL">NORMAL</option>
+            </select>
+
+            <button type="button" onclick="clearLog()" class="font-mono rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-800 transition">
+              CLEAR
+            </button>
+          </div>
+        </div>
+
+        <div id="telemetryLogBox" class="font-mono log-scroll h-64 w-full overflow-y-auto rounded-2xl bg-slate-950/90 border border-slate-800/90 p-3 text-[11px] leading-relaxed text-emerald-300 space-y-1.5">
+          <div class="text-slate-500">// Ready for live BLE or USB Serial telemetry stream...</div>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. BLE UART UUIDS & CONNECTION STATE
+    // =========================================================================
+    const NUS_SERVICE_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+    const NUS_TX_UUID      = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+    const NUS_RX_UUID      = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+
+    let bleDevice = null;
+    let bleTxChar = null;
+    let bleRxChar = null;
+    let bleBuffer = '';
+
+    let serialPort = null;
+    let serialReader = null;
+    let keepReadingSerial = false;
+
+    let packetCount = 0;
+    const logEntries = [];
+    const MAX_LOG_ENTRIES = 150;
+    const MAX_POINTS = 50;
+    const chartLabels = [];
+    const seriesCurrent = [];
+    const seriesVibration = [];
+    const seriesDistance = [];
+
+    // =========================================================================
+    // 2. CHART.JS MULTI-SERIES LINE CHART SETUP
+    // =========================================================================
+    const chartCtx = document.getElementById('liveTelemetryChart').getContext('2d');
+    const liveChart = new Chart(chartCtx, {
+      type: 'line',
+      data: {
+        labels: chartLabels,
+        datasets: [
+          {
+            label: 'Current (A)',
+            data: seriesCurrent,
+            borderColor: '#fb7185',
+            backgroundColor: 'rgba(251, 113, 133, 0.12)',
+            borderWidth: 2,
+            tension: 0.25,
+            pointRadius: 0,
+            yAxisID: 'yLeft',
+          },
+          {
+            label: '|X| Vibration (g)',
+            data: seriesVibration,
+            borderColor: '#34d399',
+            backgroundColor: 'rgba(52, 211, 153, 0.12)',
+            borderWidth: 2,
+            tension: 0.25,
+            pointRadius: 0,
+            yAxisID: 'yLeft',
+          },
+          {
+            label: 'Distance (cm)',
+            data: seriesDistance,
+            borderColor: '#38bdf8',
+            backgroundColor: 'rgba(56, 189, 248, 0.10)',
+            borderWidth: 2,
+            tension: 0.25,
+            pointRadius: 0,
+            yAxisID: 'yRight',
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: {
+            labels: { color: '#cbd5e1', font: { family: 'Inter', size: 11 } }
+          }
+        },
+        scales: {
+          x: {
+            ticks: { color: '#64748b', maxTicksLimit: 8, font: { family: 'JetBrains Mono', size: 10 } },
+            grid: { color: 'rgba(148, 163, 184, 0.08)' }
+          },
+          yLeft: {
+            type: 'linear',
+            position: 'left',
+            min: 0,
+            suggestedMax: 2.0,
+            ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 } },
+            grid: { color: 'rgba(148, 163, 184, 0.08)' },
+            title: { display: true, text: 'A / g', color: '#94a3b8', font: { size: 10 } }
+          },
+          yRight: {
+            type: 'linear',
+            position: 'right',
+            min: 0,
+            suggestedMax: 100,
+            ticks: { color: '#38bdf8', font: { family: 'JetBrains Mono', size: 10 } },
+            grid: { drawOnChartArea: false },
+            title: { display: true, text: 'cm', color: '#38bdf8', font: { size: 10 } }
+          }
+        }
+      }
+    });
+
+    // =========================================================================
+    // 3. TELEMETRY PARSER (PICO LINE FORMAT + JSON PAYLOADS)
+    // =========================================================================
+    function parseTelemetry(rawLine) {
+      if (!rawLine) return null;
+      const line = rawLine.trim();
+      if (!line) return null;
+
+      // JSON payload support
+      if (line.startsWith('{') && line.endsWith('}')) {
+        try {
+          const obj = JSON.parse(line);
+          const state = String(obj.state ?? obj.State ?? 'NORMAL');
+          const motorRaw = obj.motor ?? obj.Motor ?? (state === 'NORMAL');
+          const motorOn = typeof motorRaw === 'boolean'
+            ? motorRaw
+            : (String(motorRaw).toUpperCase() === 'ON' || Number(motorRaw) === 1);
+
+          const current = Number(obj.current ?? obj.i ?? obj.I ?? 0);
+          const xVal = Number(obj.x ?? obj.x_axis ?? obj.X ?? 0);
+          const dist = Number(obj.dist ?? obj.distance ?? obj.Dist ?? 0);
+
+          const ledG = Boolean(Number(obj.g ?? obj.led_g ?? obj.ledG ?? 0));
+          const ledR = Boolean(Number(obj.r ?? obj.led_r ?? obj.ledR ?? 0));
+          const ledW = Boolean(Number(obj.w ?? obj.led_w ?? obj.ledW ?? 0));
+          const buzzer = Boolean(Number(obj.buz ?? obj.buzzer ?? obj.Buzzer ?? 0));
+
+          if ([current, xVal, dist].some(n => Number.isNaN(n))) return null;
+
+          return {
+            state,
+            motorOn,
+            current,
+            currentCheck: String(obj.currentCheck ?? obj.chk ?? 'CHK_ON'),
+            xVal,
+            xHits: String(obj.xHits ?? (Math.abs(xVal) > 0.25 ? '4/4' : '0/4')),
+            dist,
+            distHits: String(obj.distHits ?? (dist < 15.0 ? '4/4' : '0/4')),
+            ledG,
+            ledR,
+            ledW,
+            buzzer,
+            cleanMessage: String(obj.msg ?? obj.message ?? line)
+          };
+        } catch (_) {
+          // Fall through to line format check
+        }
+      }
+
+      // Pico text line format:
+      // State=NORMAL | Motor=ON | I=0.420A (Limit>1.2A, CHK_ON) | X=+0.010g (Zero+-0.25, Hits=0/4) | Dist=45.00cm (Safe>15cm, Hits=0/4) | LEDs[G=0, R=0, W=0] | Buzzer=0
+      if (!line.includes('State=')) return null;
+
+      try {
+        const stateMatch = line.match(/State=([^\s|]+)/);
+        const motorMatch = line.match(/Motor=(ON|OFF)/);
+        const currentMatch = line.match(/I=([0-9.]+)A(?:\s*\([^,]+,\s*([^)]+)\))?/);
+        const xMatch = line.match(/X=([+-]?[0-9.]+)g(?:\s*\([^,]+,\s*Hits=(\d+\/\d+)\))?/);
+        const distMatch = line.match(/Dist=([0-9.]+)cm(?:\s*\([^,]+,\s*Hits=(\d+\/\d+)\))?/);
+        const ledsMatch = line.match(/LEDs\[G=(\d),\s*R=(\d),\s*W=(\d)\]/);
+        const buzzerMatch = line.match(/Buzzer=(\d)/);
+
+        if (!stateMatch || !currentMatch || !xMatch || !distMatch) return null;
+
+        return {
+          state: stateMatch[1],
+          motorOn: motorMatch ? motorMatch[1] === 'ON' : false,
+          current: parseFloat(currentMatch[1]),
+          currentCheck: currentMatch[2] ? currentMatch[2].trim() : 'CHK_ON',
+          xVal: parseFloat(xMatch[1]),
+          xHits: xMatch[2] || '0/4',
+          dist: parseFloat(distMatch[1]),
+          distHits: distMatch[2] || '0/4',
+          ledG: ledsMatch ? ledsMatch[1] === '1' : false,
+          ledR: ledsMatch ? ledsMatch[2] === '1' : false,
+          ledW: ledsMatch ? ledsMatch[3] === '1' : false,
+          buzzer: buzzerMatch ? buzzerMatch[1] === '1' : false,
+          cleanMessage: line
+        };
+      } catch (_) {
+        return null;
+      }
+    }
+
+    // =========================================================================
+    // 4. APPLY TELEMETRY TO "NOT AI" CARD, INDICATORS, KPIs, CHART & LOG
+    // =========================================================================
+    function applyTelemetry(data, rawText) {
+      packetCount++;
+      document.getElementById('packetsCounter').textContent = `Packets: ${packetCount}`;
+
+      const isProximityFault = data.state === 'PROXIMITY_ALERT' || (!data.motorOn && data.dist < 15.0);
+      const isVibrationFault = data.state === 'X_CHANGED' || (!data.motorOn && Math.abs(data.xVal) > 0.25);
+      const isOvercurrentHold = data.state.startsWith('OVERCURRENT_HOLD');
+      const isOvercurrentFault = data.state.startsWith('OVERCURRENT') || (!data.motorOn && data.current > 1.2);
+      const isFaultStop = !data.motorOn && (isProximityFault || isVibrationFault || isOvercurrentFault || data.state !== 'NORMAL');
+
+      const notAiCard = document.getElementById('notAiCard');
+      const notAiModeBadge = document.getElementById('notAiModeBadge');
+      const notAiStateTag = document.getElementById('notAiStateTag');
+      const notAiHeadline = document.getElementById('notAiHeadline');
+      const notAiLiveMessage = document.getElementById('notAiLiveMessage');
+
+      notAiLiveMessage.textContent = rawText || data.cleanMessage;
+      notAiStateTag.textContent = data.state;
+      notAiCard.classList.remove('not-ai-flash-danger', 'not-ai-flash-warning', 'not-ai-flash-proximity');
+
+      if (!isFaultStop && data.state === 'NORMAL') {
+        notAiCard.className = 'panel lg:col-span-7 rounded-3xl p-5 sm:p-6 flex flex-col justify-between border-emerald-500/40 bg-emerald-950/15';
+        notAiModeBadge.className = 'font-mono rounded-xl bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-1 text-xs font-bold text-emerald-300';
+        notAiModeBadge.textContent = 'LIVE STREAM';
+        notAiStateTag.className = 'font-mono text-xs font-bold text-emerald-300';
+        notAiHeadline.className = 'font-mono text-xl sm:text-2xl font-extrabold tracking-wide text-emerald-300 mb-2.5';
+        notAiHeadline.textContent = 'MOTOR RUNNING';
+      } else if (isProximityFault) {
+        notAiCard.className = 'panel lg:col-span-7 rounded-3xl p-5 sm:p-6 flex flex-col justify-between not-ai-flash-proximity';
+        notAiModeBadge.className = 'font-mono rounded-xl bg-sky-500/25 border border-sky-300/60 px-2.5 py-1 text-xs font-extrabold text-sky-200 indicator-blinking';
+        notAiModeBadge.textContent = 'FAULT STOP';
+        notAiStateTag.className = 'font-mono text-xs font-extrabold text-sky-200';
+        notAiHeadline.className = 'font-mono text-xl sm:text-2xl font-extrabold tracking-wide text-sky-200 mb-2.5';
+        notAiHeadline.textContent = 'PROXIMITY STOP';
+      } else if (isVibrationFault) {
+        notAiCard.className = 'panel lg:col-span-7 rounded-3xl p-5 sm:p-6 flex flex-col justify-between not-ai-flash-warning';
+        notAiModeBadge.className = 'font-mono rounded-xl bg-amber-500/25 border border-amber-300/60 px-2.5 py-1 text-xs font-extrabold text-amber-200 indicator-blinking';
+        notAiModeBadge.textContent = 'FAULT STOP';
+        notAiStateTag.className = 'font-mono text-xs font-extrabold text-amber-200';
+        notAiHeadline.className = 'font-mono text-xl sm:text-2xl font-extrabold tracking-wide text-amber-200 mb-2.5';
+        notAiHeadline.textContent = 'VIBRATION STOP';
+      } else if (isOvercurrentFault) {
+        notAiCard.className = 'panel lg:col-span-7 rounded-3xl p-5 sm:p-6 flex flex-col justify-between not-ai-flash-danger';
+        notAiModeBadge.className = 'font-mono rounded-xl bg-rose-500/25 border border-rose-300/60 px-2.5 py-1 text-xs font-extrabold text-rose-200 indicator-blinking';
+        notAiModeBadge.textContent = 'FAULT STOP';
+        notAiStateTag.className = 'font-mono text-xs font-extrabold text-rose-200';
+        notAiHeadline.className = 'font-mono text-xl sm:text-2xl font-extrabold tracking-wide text-rose-200 mb-2.5';
+        notAiHeadline.textContent = isOvercurrentHold ? 'OVERCURRENT HOLD' : 'OVERCURRENT STOP';
+      } else {
+        notAiCard.className = 'panel lg:col-span-7 rounded-3xl p-5 sm:p-6 flex flex-col justify-between not-ai-flash-warning';
+        notAiModeBadge.className = 'font-mono rounded-xl bg-amber-500/25 border border-amber-300/60 px-2.5 py-1 text-xs font-extrabold text-amber-200 indicator-blinking';
+        notAiModeBadge.textContent = 'FAULT STOP';
+        notAiStateTag.className = 'font-mono text-xs font-extrabold text-amber-200';
+        notAiHeadline.className = 'font-mono text-xl sm:text-2xl font-extrabold tracking-wide text-amber-200 mb-2.5';
+        notAiHeadline.textContent = 'SYSTEM FAULT';
+      }
+
+      // Indicators (Green, Red, White, Buzzer)
+      const indGreen = document.getElementById('indGreen');
+      const indRed = document.getElementById('indRed');
+      const indWhite = document.getElementById('indWhite');
+      const indBuzzer = document.getElementById('indBuzzer');
+      const buzzerTextLabel = document.getElementById('buzzerTextLabel');
+
+      indGreen.className = `led-dot h-7 w-7 rounded-full border-2 ${
+        data.ledG ? 'led-green-active' : 'border-slate-600 bg-slate-800'
+      } ${isVibrationFault ? 'indicator-blinking' : ''}`;
+
+      indRed.className = `led-dot h-7 w-7 rounded-full border-2 ${
+        data.ledR ? 'led-red-active' : 'border-slate-600 bg-slate-800'
+      } ${isOvercurrentFault ? 'indicator-blinking' : ''}`;
+
+      indWhite.className = `led-dot h-7 w-7 rounded-full border-2 ${
+        data.ledW ? 'led-white-active' : 'border-slate-600 bg-slate-800'
+      } ${isProximityFault ? 'indicator-blinking' : ''}`;
+
+      indBuzzer.textContent = data.buzzer ? '1' : '0';
+      indBuzzer.className = `led-dot flex h-7 w-7 items-center justify-center rounded-full border-2 font-mono text-xs font-bold ${
+        data.buzzer ? 'buzzer-active indicator-blinking text-slate-950' : 'border-slate-600 bg-slate-800 text-amber-200'
+      }`;
+      buzzerTextLabel.textContent = data.buzzer ? 'ON' : 'OFF';
+      buzzerTextLabel.className = data.buzzer
+        ? 'mt-0.5 font-mono text-[11px] font-bold text-amber-300'
+        : 'mt-0.5 font-mono text-[11px] text-slate-400';
+
+      // KPI Metric Cards
+      const kpiCurrent = document.getElementById('kpiCurrent');
+      kpiCurrent.textContent = data.current.toFixed(3);
+      kpiCurrent.className = `font-mono text-3xl font-extrabold ${data.current > 1.2 ? 'text-rose-400' : 'text-white'}`;
+
+      const kpiCurrentCheck = document.getElementById('kpiCurrentCheck');
+      kpiCurrentCheck.textContent = data.currentCheck;
+      kpiCurrentCheck.className = data.currentCheck === 'CHK_ON'
+        ? 'font-bold text-emerald-400'
+        : 'font-bold text-amber-300';
+
+      const kpiDistance = document.getElementById('kpiDistance');
+      kpiDistance.textContent = data.dist.toFixed(2);
+      kpiDistance.className = `font-mono text-3xl font-extrabold ${data.dist < 15.0 ? 'text-sky-300' : 'text-white'}`;
+      document.getElementById('kpiDistHits').textContent = `Hits: ${data.distHits}`;
+
+      const sign = data.xVal >= 0 ? '+' : '';
+      const kpiVibration = document.getElementById('kpiVibration');
+      kpiVibration.textContent = `${sign}${data.xVal.toFixed(3)}`;
+      kpiVibration.className = `font-mono text-3xl font-extrabold ${Math.abs(data.xVal) > 0.25 ? 'text-amber-300' : 'text-white'}`;
+      document.getElementById('kpiMpuHits').textContent = `Hits: ${data.xHits}`;
+
+      const kpiMotorCard = document.getElementById('kpiMotorCard');
+      const kpiMotorState = document.getElementById('kpiMotorState');
+      const kpiSystemState = document.getElementById('kpiSystemState');
+      const rotorBadge = document.getElementById('rotorBadge');
+      const rotorIcon = document.getElementById('rotorIcon');
+
+      if (data.motorOn) {
+        kpiMotorCard.className = 'panel rounded-3xl p-5 flex flex-col justify-between border-emerald-500/35';
+        kpiMotorState.textContent = 'ON';
+        kpiMotorState.className = 'font-mono text-2xl sm:text-3xl font-extrabold text-emerald-400';
+        kpiSystemState.textContent = data.state;
+        kpiSystemState.className = 'font-bold text-emerald-300';
+        rotorBadge.className = 'flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-400';
+        rotorIcon.classList.add('rotor-active');
+      } else {
+        kpiMotorCard.className = 'panel rounded-3xl p-5 flex flex-col justify-between border-rose-500/45';
+        kpiMotorState.textContent = 'OFF';
+        kpiMotorState.className = 'font-mono text-2xl sm:text-3xl font-extrabold text-rose-400';
+        kpiSystemState.textContent = data.state;
+        kpiSystemState.className = 'font-bold text-rose-300';
+        rotorBadge.className = 'flex h-8 w-8 items-center justify-center rounded-full bg-rose-500/15 border border-rose-500/40 text-rose-400';
+        rotorIcon.classList.remove('rotor-active');
+      }
+
+      // Append to Multi-Series Chart & Log
+      const nowLabel = new Date().toLocaleTimeString('en-GB', { hour12: false });
+      chartLabels.push(nowLabel);
+      seriesCurrent.push(data.current);
+      seriesVibration.push(Math.abs(data.xVal));
+      seriesDistance.push(Math.min(120, data.dist));
+
+      if (chartLabels.length > MAX_POINTS) {
+        chartLabels.shift();
+        seriesCurrent.shift();
+        seriesVibration.shift();
+        seriesDistance.shift();
+      }
+      liveChart.update();
+
+      appendLog(rawText || data.cleanMessage, isFaultStop ? 'FAULT' : 'NORMAL');
+    }
+
+    // =========================================================================
+    // 5. WEB BLUETOOTH UART & WEB SERIAL CONNECTION HANDLERS
+    // =========================================================================
+    async function toggleBle() {
+      if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
+        bleDevice.gatt.disconnect();
+        return;
+      }
+
+      if (!('bluetooth' in navigator)) {
+        showNotice('Web Bluetooth is not supported in this browser. Use Google Chrome or Microsoft Edge.');
+        return;
+      }
+
+      if (serialPort) await closeSerial();
+
+      try {
+        bleDevice = await navigator.bluetooth.requestDevice({
+          filters: [
+            { services: [NUS_SERVICE_UUID] },
+            { namePrefix: 'Pico2W' }
+          ],
+          optionalServices: [NUS_SERVICE_UUID]
+        });
+
+        bleDevice.addEventListener('gattserverdisconnected', onBleDisconnected);
+
+        const server = await bleDevice.gatt.connect();
+        const service = await server.getPrimaryService(NUS_SERVICE_UUID);
+        bleTxChar = await service.getCharacteristic(NUS_TX_UUID);
+
+        try {
+          bleRxChar = await service.getCharacteristic(NUS_RX_UUID);
+        } catch (_) {
+          bleRxChar = null;
+        }
+
+        await bleTxChar.startNotifications();
+        bleTxChar.addEventListener('characteristicvaluechanged', onBleData);
+
+        setConnState('ble', 'BLE CONNECTED');
+        appendLog(`// Connected via BLE UART: ${bleDevice.name || 'Pico2W'}`, 'NORMAL');
+      } catch (err) {
+        setConnState('none', 'DISCONNECTED');
+        showNotice(`BLE connection failed: ${err.message || err}`);
+      }
+    }
+
+    function onBleData(event) {
+      const decoder = new TextDecoder('utf-8');
+      bleBuffer += decoder.decode(event.target.value, { stream: true });
+      const parts = bleBuffer.split(/\r?\n/);
+      bleBuffer = parts.pop();
+
+      for (const item of parts) {
+        const clean = item.trim();
+        if (!clean) continue;
+        const parsed = parseTelemetry(clean);
+        if (parsed) {
+          applyTelemetry(parsed, clean);
+        } else {
+          appendLog(clean, 'NORMAL');
+        }
+      }
+    }
+
+    function onBleDisconnected() {
+      bleBuffer = '';
+      bleTxChar = null;
+      bleRxChar = null;
+      setConnState('none', 'DISCONNECTED');
+      appendLog('// BLE device disconnected.', 'FAULT');
+    }
+
+    async function toggleSerial() {
+      if (serialPort) {
+        await closeSerial();
+        return;
+      }
+
+      if (!('serial' in navigator)) {
+        showNotice('Web Serial API is not supported in this browser. Use Google Chrome or Microsoft Edge.');
+        return;
+      }
+
+      if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
+        bleDevice.gatt.disconnect();
+      }
+
+      try {
+        serialPort = await navigator.serial.requestPort();
+        await serialPort.open({ baudRate: 115200 });
+        setConnState('serial', 'USB CONNECTED');
+        appendLog('// Connected to USB Serial port (115200 baud).', 'NORMAL');
+
+        keepReadingSerial = true;
+        readSerialStream();
+      } catch (err) {
+        serialPort = null;
+        setConnState('none', 'DISCONNECTED');
+        showNotice(`Unable to open USB Serial port: ${err.message || err}`);
+      }
+    }
+
+    async function readSerialStream() {
+      const decoder = new TextDecoderStream();
+      const closedPromise = serialPort.readable.pipeTo(decoder.writable);
+      serialReader = decoder.readable.getReader();
+      let buf = '';
+
+      try {
+        while (keepReadingSerial) {
+          const { value, done } = await serialReader.read();
+          if (done) break;
+          if (value) {
+            buf += value;
+            const lines = buf.split(/\r?\n/);
+            buf = lines.pop();
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed) continue;
+              const parsed = parseTelemetry(trimmed);
+              if (parsed) {
+                applyTelemetry(parsed, trimmed);
+              } else {
+                appendLog(trimmed, 'NORMAL');
+              }
+            }
+          }
+        }
+      } catch (err) {
+        appendLog(`// Serial read error: ${err.message || err}`, 'FAULT');
+      } finally {
+        serialReader.releaseLock();
+        await closedPromise.catch(() => {});
+        if (serialPort) {
+          await serialPort.close().catch(() => {});
+          serialPort = null;
+        }
+        setConnState('none', 'DISCONNECTED');
+      }
+    }
+
+    async function closeSerial() {
+      keepReadingSerial = false;
+      if (serialReader) {
+        await serialReader.cancel().catch(() => {});
+      }
+    }
+
+    function setConnState(mode, statusText) {
+      const dot = document.getElementById('statusDot');
+      const label = document.getElementById('statusLabel');
+      const btnBle = document.getElementById('btnBle');
+      const btnBleText = document.getElementById('btnBleText');
+      const btnSerial = document.getElementById('btnSerial');
+      const btnSerialText = document.getElementById('btnSerialText');
+
+      label.textContent = statusText;
+
+      btnBleText.textContent = mode === 'ble' ? 'DISCONNECT BLE' : 'CONNECT BLE';
+      btnBle.className = mode === 'ble'
+        ? 'flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 font-mono text-xs font-bold text-white shadow-lg hover:bg-rose-500 transition'
+        : 'flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 px-4 py-2.5 font-mono text-xs font-bold text-white shadow-lg shadow-cyan-950/50 hover:from-cyan-500 hover:to-blue-500 transition';
+
+      btnSerialText.textContent = mode === 'serial' ? 'DISCONNECT USB' : 'CONNECT USB';
+      btnSerial.className = mode === 'serial'
+        ? 'flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 font-mono text-xs font-bold text-white shadow-lg hover:bg-rose-500 transition'
+        : 'flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/45 px-4 py-2.5 font-mono text-xs font-bold text-emerald-300 hover:bg-emerald-900/55 transition';
+
+      if (mode === 'ble') {
+        dot.className = 'h-2.5 w-2.5 rounded-full bg-cyan-400 animate-pulse';
+      } else if (mode === 'serial') {
+        dot.className = 'h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse';
+      } else {
+        dot.className = 'h-2.5 w-2.5 rounded-full bg-slate-500';
+      }
+    }
+
+    // =========================================================================
+    // 6. TELEMETRY STREAM LOG FILTER, CLEAR & NOTICE HELPERS
+    // =========================================================================
+    function appendLog(text, category) {
+      const stamp = new Date().toLocaleTimeString('en-GB', { hour12: false });
+      logEntries.push({ stamp, text, category });
+      while (logEntries.length > MAX_LOG_ENTRIES) {
+        logEntries.shift();
+      }
+      renderFilteredLog();
+    }
+
+    function renderFilteredLog() {
+      const box = document.getElementById('telemetryLogBox');
+      const filter = document.getElementById('logFilterSelect').value;
+
+      const visible = logEntries.filter(entry => {
+        if (filter === 'FAULTS') return entry.category === 'FAULT';
+        if (filter === 'NORMAL') return entry.category === 'NORMAL';
+        return true;
+      });
+
+      box.innerHTML = '';
+
+      if (visible.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'text-slate-500';
+        empty.textContent = '// No matching telemetry entries.';
+        box.appendChild(empty);
+        return;
+      }
+
+      for (const entry of visible) {
+        const row = document.createElement('div');
+        row.className = entry.category === 'FAULT' ? 'text-amber-300 font-semibold' : 'text-emerald-300/90';
+        row.textContent = `[${entry.stamp}] ${entry.text}`;
+        box.appendChild(row);
+      }
+
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function clearLog() {
+      logEntries.length = 0;
+      renderFilteredLog();
+    }
+
+    function showNotice(msg) {
+      document.getElementById('noticeText').textContent = msg;
+      document.getElementById('noticeBanner').classList.remove('hidden');
+    }
+
+    function hideNotice() {
+      document.getElementById('noticeBanner').classList.add('hidden');
+    }
+  </script>
+</body>
+</html>
