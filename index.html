@@ -65,7 +65,6 @@
       animation: rotorSpin 1.15s linear infinite;
     }
 
-    /* High-visibility industrial fault flashing animations for NOT AI card */
     @keyframes flashDanger {
       0%, 100% {
         border-color: rgba(244, 63, 94, 0.98);
@@ -200,8 +199,27 @@
           </div>
         </div>
 
-        <!-- Connection Buttons: CONNECT BLE & CONNECT USB (with disconnect toggle) -->
+        <!-- Connection Controls: WebSocket URL + CONNECT WS, BLE, USB -->
         <div class="flex flex-wrap items-center gap-2.5">
+          <div class="flex items-center rounded-xl border border-slate-700/85 bg-slate-900/95 px-2.5 py-1.5 focus-within:border-violet-400">
+            <input
+              id="wsUrlInput"
+              type="text"
+              value="ws://192.168.1.48:81"
+              placeholder="ws://192.168.1.48:81"
+              aria-label="WebSocket URL"
+              class="w-40 sm:w-48 bg-transparent font-mono text-xs text-violet-200 placeholder-slate-500 focus:outline-none"
+            />
+            <button
+              id="btnWs"
+              type="button"
+              onclick="toggleWs()"
+              class="ml-2 rounded-lg bg-violet-600 px-3 py-1.5 font-mono text-xs font-bold text-white hover:bg-violet-500 active:scale-[0.98] transition"
+            >
+              <span id="btnWsText">CONNECT WS</span>
+            </button>
+          </div>
+
           <button id="btnBle" type="button" onclick="toggleBle()" class="flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 px-4 py-2.5 font-mono text-xs font-bold text-white shadow-lg shadow-cyan-950/50 hover:from-cyan-500 hover:to-blue-500 active:scale-[0.98] transition">
             <span>BLE</span>
             <span id="btnBleText">CONNECT BLE</span>
@@ -258,7 +276,7 @@
         </div>
       </div>
 
-      <!-- Clean Fault & Output Indicators Panel (NO GPIO pin names underneath) (5 cols) -->
+      <!-- Clean Fault & Output Indicators Panel (5 cols) -->
       <div class="panel lg:col-span-5 rounded-3xl p-5 sm:p-6 flex flex-col justify-between">
         <div class="flex items-center justify-between mb-4">
           <h2 class="text-sm sm:text-base font-bold text-white">Alert &amp; Output Indicators</h2>
@@ -400,7 +418,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
             <h2 class="text-base font-bold text-white">Telemetry Stream Log</h2>
-            <p class="font-mono text-[11px] text-slate-400">BLE UART + Web Serial Stream</p>
+            <p class="font-mono text-[11px] text-slate-400">WebSocket + BLE UART + Web Serial Stream</p>
           </div>
 
           <div class="flex items-center gap-1.5">
@@ -417,7 +435,7 @@
         </div>
 
         <div id="telemetryLogBox" class="font-mono log-scroll h-64 w-full overflow-y-auto rounded-2xl bg-slate-950/90 border border-slate-800/90 p-3 text-[11px] leading-relaxed text-emerald-300 space-y-1.5">
-          <div class="text-slate-500">// Ready for live BLE or USB Serial telemetry stream...</div>
+          <div class="text-slate-500">// Ready for live WebSocket, BLE, or USB Serial telemetry stream...</div>
         </div>
       </div>
 
@@ -427,11 +445,15 @@
 
   <script>
     // =========================================================================
-    // 1. BLE UART UUIDS & CONNECTION STATE
+    // 1. CONNECTION STATE (WEBSOCKET + BLE UART + WEB SERIAL)
     // =========================================================================
     const NUS_SERVICE_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
     const NUS_TX_UUID      = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
     const NUS_RX_UUID      = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+    const WS_STORAGE_KEY   = 'pico_motor_guard_ws_url';
+
+    let wsSocket = null;
+    let wsManualClose = false;
 
     let bleDevice = null;
     let bleTxChar = null;
@@ -450,6 +472,13 @@
     const seriesCurrent = [];
     const seriesVibration = [];
     const seriesDistance = [];
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const savedUrl = localStorage.getItem(WS_STORAGE_KEY);
+      if (savedUrl) {
+        document.getElementById('wsUrlInput').value = savedUrl;
+      }
+    });
 
     // =========================================================================
     // 2. CHART.JS MULTI-SERIES LINE CHART SETUP
@@ -537,7 +566,6 @@
       const line = rawLine.trim();
       if (!line) return null;
 
-      // JSON payload support
       if (line.startsWith('{') && line.endsWith('}')) {
         try {
           const obj = JSON.parse(line);
@@ -573,13 +601,9 @@
             buzzer,
             cleanMessage: String(obj.msg ?? obj.message ?? line)
           };
-        } catch (_) {
-          // Fall through to line format check
-        }
+        } catch (_) {}
       }
 
-      // Pico text line format:
-      // State=NORMAL | Motor=ON | I=0.420A (Limit>1.2A, CHK_ON) | X=+0.010g (Zero+-0.25, Hits=0/4) | Dist=45.00cm (Safe>15cm, Hits=0/4) | LEDs[G=0, R=0, W=0] | Buzzer=0
       if (!line.includes('State=')) return null;
 
       try {
@@ -673,7 +697,6 @@
         notAiHeadline.textContent = 'SYSTEM FAULT';
       }
 
-      // Indicators (Green, Red, White, Buzzer)
       const indGreen = document.getElementById('indGreen');
       const indRed = document.getElementById('indRed');
       const indWhite = document.getElementById('indWhite');
@@ -701,7 +724,6 @@
         ? 'mt-0.5 font-mono text-[11px] font-bold text-amber-300'
         : 'mt-0.5 font-mono text-[11px] text-slate-400';
 
-      // KPI Metric Cards
       const kpiCurrent = document.getElementById('kpiCurrent');
       kpiCurrent.textContent = data.current.toFixed(3);
       kpiCurrent.className = `font-mono text-3xl font-extrabold ${data.current > 1.2 ? 'text-rose-400' : 'text-white'}`;
@@ -747,7 +769,6 @@
         rotorIcon.classList.remove('rotor-active');
       }
 
-      // Append to Multi-Series Chart & Log
       const nowLabel = new Date().toLocaleTimeString('en-GB', { hour12: false });
       chartLabels.push(nowLabel);
       seriesCurrent.push(data.current);
@@ -766,8 +787,91 @@
     }
 
     // =========================================================================
-    // 5. WEB BLUETOOTH UART & WEB SERIAL CONNECTION HANDLERS
+    // 5. WEBSOCKET + WEB BLUETOOTH UART + WEB SERIAL CONNECTION HANDLERS
     // =========================================================================
+    async function disconnectOtherTransports(keepMode) {
+      if (keepMode !== 'ws' && wsSocket) {
+        wsManualClose = true;
+        try { wsSocket.close(); } catch (_) {}
+        wsSocket = null;
+      }
+      if (keepMode !== 'ble' && bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
+        bleDevice.gatt.disconnect();
+      }
+      if (keepMode !== 'serial' && serialPort) {
+        await closeSerial();
+      }
+    }
+
+    async function toggleWs() {
+      if (wsSocket && (wsSocket.readyState === WebSocket.OPEN || wsSocket.readyState === WebSocket.CONNECTING)) {
+        wsManualClose = true;
+        wsSocket.close();
+        wsSocket = null;
+        setConnState('none', 'DISCONNECTED');
+        appendLog('// WebSocket disconnected.', 'FAULT');
+        return;
+      }
+
+      const inputEl = document.getElementById('wsUrlInput');
+      const url = (inputEl.value || '').trim();
+      if (!url.startsWith('ws://') && !url.startsWith('wss://')) {
+        showNotice('Enter a valid WebSocket URL starting with ws:// or wss:// (e.g., ws://192.168.1.48:81).');
+        return;
+      }
+
+      if (window.location.protocol === 'https:' && url.startsWith('ws://')) {
+        showNotice('If the browser blocks ws:// from an HTTPS page, open the dashboard via local server (http://localhost:...).');
+      }
+
+      localStorage.setItem(WS_STORAGE_KEY, url);
+      await disconnectOtherTransports('ws');
+
+      try {
+        wsManualClose = false;
+        setConnState('ws', 'WS CONNECTING...');
+        wsSocket = new WebSocket(url);
+
+        wsSocket.onopen = () => {
+          setConnState('ws', 'WS CONNECTED');
+          appendLog(`// Connected via WebSocket: ${url}`, 'NORMAL');
+        };
+
+        wsSocket.onmessage = (event) => {
+          const text = String(event.data || '');
+          const lines = text.split(/\r?\n/);
+          for (const item of lines) {
+            const clean = item.trim();
+            if (!clean) continue;
+            const parsed = parseTelemetry(clean);
+            if (parsed) {
+              applyTelemetry(parsed, clean);
+            } else {
+              appendLog(clean, 'NORMAL');
+            }
+          }
+        };
+
+        wsSocket.onerror = () => {
+          showNotice(`WebSocket connection error on ${url}. Check Pico IP, port 81, and same Wi-Fi network.`);
+        };
+
+        wsSocket.onclose = () => {
+          const wasManual = wsManualClose;
+          wsSocket = null;
+          wsManualClose = false;
+          setConnState('none', 'DISCONNECTED');
+          if (!wasManual) {
+            appendLog('// WebSocket connection closed.', 'FAULT');
+          }
+        };
+      } catch (err) {
+        wsSocket = null;
+        setConnState('none', 'DISCONNECTED');
+        showNotice(`Unable to open WebSocket: ${err.message || err}`);
+      }
+    }
+
     async function toggleBle() {
       if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
         bleDevice.gatt.disconnect();
@@ -779,7 +883,7 @@
         return;
       }
 
-      if (serialPort) await closeSerial();
+      await disconnectOtherTransports('ble');
 
       try {
         bleDevice = await navigator.bluetooth.requestDevice({
@@ -850,9 +954,7 @@
         return;
       }
 
-      if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
-        bleDevice.gatt.disconnect();
-      }
+      await disconnectOtherTransports('serial');
 
       try {
         serialPort = await navigator.serial.requestPort();
@@ -918,12 +1020,19 @@
     function setConnState(mode, statusText) {
       const dot = document.getElementById('statusDot');
       const label = document.getElementById('statusLabel');
+      const btnWs = document.getElementById('btnWs');
+      const btnWsText = document.getElementById('btnWsText');
       const btnBle = document.getElementById('btnBle');
       const btnBleText = document.getElementById('btnBleText');
       const btnSerial = document.getElementById('btnSerial');
       const btnSerialText = document.getElementById('btnSerialText');
 
       label.textContent = statusText;
+
+      btnWsText.textContent = mode === 'ws' ? 'DISCONNECT WS' : 'CONNECT WS';
+      btnWs.className = mode === 'ws'
+        ? 'ml-2 rounded-lg bg-rose-600 px-3 py-1.5 font-mono text-xs font-bold text-white hover:bg-rose-500 transition'
+        : 'ml-2 rounded-lg bg-violet-600 px-3 py-1.5 font-mono text-xs font-bold text-white hover:bg-violet-500 transition';
 
       btnBleText.textContent = mode === 'ble' ? 'DISCONNECT BLE' : 'CONNECT BLE';
       btnBle.className = mode === 'ble'
@@ -935,7 +1044,9 @@
         ? 'flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 font-mono text-xs font-bold text-white shadow-lg hover:bg-rose-500 transition'
         : 'flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/45 px-4 py-2.5 font-mono text-xs font-bold text-emerald-300 hover:bg-emerald-900/55 transition';
 
-      if (mode === 'ble') {
+      if (mode === 'ws') {
+        dot.className = 'h-2.5 w-2.5 rounded-full bg-violet-400 animate-pulse';
+      } else if (mode === 'ble') {
         dot.className = 'h-2.5 w-2.5 rounded-full bg-cyan-400 animate-pulse';
       } else if (mode === 'serial') {
         dot.className = 'h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse';
